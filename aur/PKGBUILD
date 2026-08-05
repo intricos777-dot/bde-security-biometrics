@@ -6,7 +6,7 @@ pkgdesc="BDE bioelectrical biometrics PAM module + daemon + browser bridge"
 arch=('any')
 url="https://github.com/intricos777-dot/bde-security-biometrics"
 license=('MIT')
-depends=('python>=3.11' 'python-requests')
+depends=('python>=3.11' 'python-requests' 'nodejs' 'npm')
 install='bde-security-biometrics.install'
 source=("bde-daemon.py" "bde-auth" "bde-daemon.service" "bde-auth.pam" "../void-browser/extension.js" "../void-browser/package.json")
 sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
