@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""
+PAM service: /usr/local/bin/bde-auth
+Reads stdin identity if provided; talks to BDE daemon over Unix socket.
+Exit code = 0 on granted, 1 on denied.
+"""
+import json, os, socket, sys, uuid
+
+SOCKET_PATH = "/var/run/bde-daemon.sock"
+
+def talk(payload: bytes) -> dict:
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.connect(SOCKET_PATH)
+    s.sendall(json.dumps({"action": "verify", "identity": "user", "payload": payload.hex()}).encode())
+    data = b""
+    while True:
+        chunk = s.recv(4096)
+        if not chunk:
+            break
+        data += chunk
+        if b"\n" in data:
+            break
+    s.close()
+    return json.loads(data.decode() or "{}")
+
+def main():
+    identity = "user"
+    raw = ""
+    if not sys.stdin.isatty():
+        raw = sys.stdin.read()
+    challenge = (raw or f"{identity}:{uuid.uuid4()}").encode("utf-8")
+    result = talk(challenge)
+    if result.get("status") == "granted":
+        sys.exit(0)
+    sys.exit(1)
+
+if __name__ == "__main__":
+    main()
