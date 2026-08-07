@@ -15,7 +15,7 @@ const { exec } = require('child_process');
 const { promisify } = require('util');
 const execAsync = promisify(exec);
 
-const SOCKET = '/var/run/bde-webpatrol.sock';
+const SOCKET = path.join(os.homedir(), '.bde', 'webpatrol', 'bde-webpatrol.sock');
 const PORT = 4125;
 const ARCHIVE_DIR = path.join(os.homedir(), '.bde', 'webpatrol', 'archive');
 const LOG_DIR = path.join(os.homedir(), '.hermes', 'logs');
@@ -219,6 +219,8 @@ function handleRequest(req, res) {
 
 async function main() {
   if (fs.existsSync(SOCKET)) fs.unlinkSync(SOCKET);
+  const sockDir = path.dirname(SOCKET);
+  if (!fs.existsSync(sockDir)) fs.mkdirSync(sockDir, { recursive: true });
 
   // Load config
   const configPath = path.join(__dirname, '..', 'config', 'webpatrol.json');
