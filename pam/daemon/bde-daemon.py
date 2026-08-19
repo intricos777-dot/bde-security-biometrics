@@ -14,7 +14,7 @@ from pathlib import Path
 import socketserver
 import threading
 
-SOCKET_PATH = "/var/run/bde-daemon.sock"
+SOCKET_PATH = os.environ.get("BDE_SOCK", "/run/user/1000/bde-daemon.sock")
 
 def get_state_dir() -> Path:
     primary = Path("/var/lib/bde-daemon")
