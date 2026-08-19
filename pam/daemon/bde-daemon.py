@@ -14,13 +14,27 @@ from pathlib import Path
 import socketserver
 import threading
 
-STATE_DIR = Path("/var/lib/bde-daemon")
-SECRET_FILE = STATE_DIR / "secret.bin"
 SOCKET_PATH = "/var/run/bde-daemon.sock"
 
+def get_state_dir() -> Path:
+    primary = Path("/var/lib/bde-daemon")
+    fallback = Path.home() / ".bde-daemon"
+    try:
+        primary.mkdir(parents=True, exist_ok=True)
+        primary.chmod(0o700)
+        return primary
+    except PermissionError:
+        fallback.mkdir(parents=True, exist_ok=True)
+        fallback.chmod(0o700)
+        return fallback
+
+STATE_DIR = None
+SECRET_FILE = None
+
 def ensure_state():
-    STATE_DIR.mkdir(parents=True, exist_ok=True)
-    STATE_DIR.chmod(0o700)
+    global STATE_DIR, SECRET_FILE
+    STATE_DIR = get_state_dir()
+    SECRET_FILE = STATE_DIR / "secret.bin"
     if not SECRET_FILE.exists():
         SECRET_FILE.write_bytes(os.urandom(32))
         SECRET_FILE.chmod(0o600)

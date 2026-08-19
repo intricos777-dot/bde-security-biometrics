@@ -1,31 +1,63 @@
 # BDE Security & Biometrics Overhaul
-Root-level bioelectrical biometrics for Linux PAM + filesystem security + browser bridge.
+Root-level bioelectrical resonance biometrics for Linux PAM.
 
 ## What This Is
-- `pam/` — systemd socket-activated daemon + PAM conversation helper
+Audio-based bioelectric resonance detection for system authentication.
+Captures frequency-domain signatures via microphone, stores as enrollment
+profiles, and verifies via Pearson correlation in the PAM stack.
+
+- `pam/daemon/` — systemd daemon + bioelectric sensor (FFT-based)
+- `pam/modules/` — PAM helper, enrollment tool, verification tool
+- `hardlock/` — boot-time biometric enforcement
+- `sync/` — cross-device sync daemon
+- `web-patrol/` — browser integrity monitoring
 - `aur/` — Arch/Garuda PKGBUILD
-- `scripts/` — installer for both distros
-- `docs/` — integration guides (Garuda repo, Kali repo, PAM stack)
+- `scripts/` — installer
+- `docs/` — integration guides
 
 ## Quick Install
-
-### Garuda Linux (BlackArch-style pacman repo)
 ```bash
-sudo pacman -Syy
-sudo pacman -S bde-security-biometrics
+sudo bash ~/workspace/bde-security-biometrics/scripts/install-bde.sh
 ```
 
-### Kali Linux (apt repo)
+## Usage
+
+### Enroll bioelectric profile
 ```bash
-echo "deb https://repo.intricos777-dot.com/bde-security-biometrics/debian kali-rolling main" | \
-  sudo tee /etc/apt/sources.list.d/bde-security-biometrics.list
-sudo apt update && sudo apt install bde-security-biometrics
+bde-enroll sin --samples 5
+```
+Hold finger near microphone during each 3-second capture. Takes 5 readings
+and averages them for a stable resonance profile.
+
+### Test verification
+```bash
+bde-verify sin
 ```
 
-## Docs
-- `docs/garuda-repo-setup.md` — patch pacman.conf
-- `docs/kali-repo-setup.md` — add apt repo
-- `docs/pam-bde-integration.md` — PAM stack configuration
+### Add to PAM
+Edit `/etc/pam.d/sudo` (and login, sddm, etc):
+```
+auth sufficient /usr/local/bin/bde-auth
+auth required   pam_deny.so
+```
+
+## How It Works
+1. **Sensor** captures audio resonance via microphone using numpy FFT
+2. **Daemon** runs as systemd service on `/var/run/bde-daemon.sock`
+3. **Enrollment** averages 5 samples, stores in `/var/lib/bde-daemon/`
+4. **PAM helper** captures live signature, correlates with stored profile
+5. **Verification** uses Pearson correlation — ≥0.85 = granted
+
+## Files
+- `/opt/bde/daemon/bde-daemon.py` — daemon
+- `/opt/bde/daemon/bde-sensor.py` — bioelectric sensor
+- `/usr/local/bin/bde-auth` — PAM helper
+- `/usr/local/bin/bde-enroll` — enrollment tool
+- `/usr/local/bin/bde-verify` — verification test
+- `/etc/pam.d/bde-auth` — PAM config
+- `/var/lib/bde-daemon/` — profiles + secrets
 
 ## Security
-Bioelectrical biometrics authenticate against a local Unix socket. No cloud required. Keys stay on disk via LUKS + pam_encfs.
+All biometric data stays local. No cloud required.
+Profiles stored with 0600 perms. Daemon socket 0660.
+Secret key generated at first run in `/var/lib/bde-daemon/secret.bin`.
