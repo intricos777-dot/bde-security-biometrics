@@ -3,9 +3,16 @@
 BDE Bioelectrical Daemon
 Unix-domain socket server for biometric enrollment + challenge/response.
 """
-import os, json, hashlib, hmac, signal, sys
+import os
+import json
+import hashlib
+import hmac
+import signal
+import sys
+import struct
 from pathlib import Path
-import socketserver, threading
+import socketserver
+import threading
 
 STATE_DIR = Path("/var/lib/bde-daemon")
 SECRET_FILE = STATE_DIR / "secret.bin"
@@ -13,6 +20,7 @@ SOCKET_PATH = "/var/run/bde-daemon.sock"
 
 def ensure_state():
     STATE_DIR.mkdir(parents=True, exist_ok=True)
+    STATE_DIR.chmod(0o700)
     if not SECRET_FILE.exists():
         SECRET_FILE.write_bytes(os.urandom(32))
         SECRET_FILE.chmod(0o600)
@@ -29,11 +37,35 @@ def verify(identity: str, payload: bytes) -> dict:
     if not profile.exists():
         return {"status": "denied", "reason": "no_profile"}
     stored = profile.read_bytes()
-    mac = hmac.new(SECRET_FILE.read_bytes(), stored, hashlib.sha256).hexdigest()
-    probe = hmac.new(SECRET_FILE.read_bytes(), payload, hashlib.sha256).hexdigest()
+    secret = SECRET_FILE.read_bytes()
+    mac = hmac.new(secret, stored, hashlib.sha256).hexdigest()
+    probe = hmac.new(secret, payload, hashlib.sha256).hexdigest()
     if hmac.compare_digest(mac, probe):
         return {"status": "granted", "identity": identity}
     return {"status": "denied", "reason": "mismatch"}
+
+def verify_correlation(stored_hex: str, live_hex: str, threshold=0.85) -> dict:
+    try:
+        stored = bytes.fromhex(stored_hex)
+        live = bytes.fromhex(live_hex)
+        stored_arr = list(struct.unpack(f"{len(stored)//8}d", stored))
+        live_arr = list(struct.unpack(f"{len(live)//8}d", live))
+        if len(stored_arr) != len(live_arr):
+            return {"status": "denied", "reason": "feature_mismatch"}
+        n = len(stored_arr)
+        mean_s = sum(stored_arr) / n
+        mean_l = sum(live_arr) / n
+        cov = sum((s - mean_s) * (l - mean_l) for s, l in zip(stored_arr, live_arr)) / n
+        std_s = (sum((s - mean_s) ** 2 for s in stored_arr) / n) ** 0.5
+        std_l = (sum((l - mean_l) ** 2 for l in live_arr) / n) ** 0.5
+        if std_s == 0 or std_l == 0:
+            return {"status": "denied", "reason": "zero_variance"}
+        corr = cov / (std_s * std_l)
+        if corr >= threshold:
+            return {"status": "granted", "correlation": round(corr, 4)}
+        return {"status": "denied", "reason": "low_correlation", "correlation": round(corr, 4)}
+    except Exception as e:
+        return {"status": "error", "reason": str(e)}
 
 class BDEHandler(socketserver.BaseRequestHandler):
     def handle(self):
@@ -73,6 +105,19 @@ class BDEHandler(socketserver.BaseRequestHandler):
                 result = enroll(identity, payload)
             elif action == "verify":
                 result = verify(identity, payload)
+            elif action == "verify_correlation":
+                stored_hex = data.get("stored_hex", "")
+                live_hex = data.get("live_hex", "")
+                threshold = data.get("threshold", 0.85)
+                result = verify_correlation(stored_hex, live_hex, threshold)
+            elif action == "capture":
+                try:
+                    sys.path.insert(0, os.path.dirname(__file__))
+                    from bde_sensor import capture_signature
+                    sig = capture_signature()
+                    result = {"status": "ok", "signature": sig}
+                except Exception as e:
+                    result = {"status": "error", "reason": str(e)}
             else:
                 result = {"status": "error", "reason": "unknown_action"}
             out = json.dumps(result).encode("utf-8")
@@ -95,7 +140,7 @@ def serve():
     if os.path.exists(SOCKET_PATH):
         os.remove(SOCKET_PATH)
     server = socketserver.UnixStreamServer(SOCKET_PATH, BDEHandler)
-    os.chmod(SOCKET_PATH, 0o777)
+    os.chmod(SOCKET_PATH, 0o660)
     print(f"BDE daemon listening on {SOCKET_PATH}", flush=True)
     try:
         server.serve_forever()
