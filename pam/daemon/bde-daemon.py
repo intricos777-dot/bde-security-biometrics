@@ -126,8 +126,13 @@ class BDEHandler(socketserver.BaseRequestHandler):
                 result = verify_correlation(stored_hex, live_hex, threshold)
             elif action == "capture":
                 try:
-                    sys.path.insert(0, os.path.dirname(__file__))
-                    from bde_sensor import capture_signature
+                    daemon_dir = os.path.dirname(os.path.abspath(__file__))
+                    if daemon_dir not in sys.path:
+                        sys.path.insert(0, daemon_dir)
+                    try:
+                        from bde_touchpad import capture_signature
+                    except ImportError:
+                        from bde_sensor import capture_signature
                     sig = capture_signature()
                     result = {"status": "ok", "signature": sig}
                 except Exception as e:

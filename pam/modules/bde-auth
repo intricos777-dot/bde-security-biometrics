@@ -11,7 +11,7 @@ import sys
 import struct
 import hashlib
 
-SOCKET_PATH = "/var/run/bde-daemon.sock"
+SOCKET_PATH = os.environ.get("BDE_SOCK", "/run/user/1000/bde-daemon.sock")
 
 def talk(payload: bytes) -> dict:
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)

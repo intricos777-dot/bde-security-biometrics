@@ -18,6 +18,7 @@ fi
 echo "[*] Installing BDE daemon..."
 sudo install -Dm755 "$BDE_DIR/pam/daemon/bde-daemon.py" /opt/bde/daemon/bde-daemon.py
 sudo install -Dm755 "$BDE_DIR/pam/daemon/bde-sensor.py" /opt/bde/daemon/bde-sensor.py
+sudo install -Dm755 "$BDE_DIR/pam/daemon/bde-touchpad.py" /opt/bde/daemon/bde-touchpad.py
 
 # 3) Install PAM helpers
 echo "[*] Installing PAM helpers..."
