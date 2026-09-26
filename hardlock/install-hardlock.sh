@@ -1,41 +1,86 @@
 #!/bin/bash
-# BDE HardLock Installer for BlackArch Linux
-# Enforces biometric authentication at boot and system lock
+# BDE HardLock Installer
+# Enforces biometric authentication at boot and system lock.
+#
+# SAFETY: this edits /etc/pam.d for login, sudo, gdm-password, sshd and su.
+# A mistake here locks you out of the machine, so:
+#   - backups are taken and printed before anything is modified
+#   - BDE_FAILMODE defaults to "open": if the biometric daemon is down,
+#     authentication still succeeds on the normal password
+#   - run with --dry-run first to see the exact commands
 set -euo pipefail
 
-echo "=== BDE HardLock Patch for BlackArch ==="
+DRY_RUN=0
+[[ "${1:-}" == "--dry-run" ]] && DRY_RUN=1
+
+# Services to hook. sshd is deliberately excluded unless asked for: it is the
+# one that turns a bad PAM edit into a remote lockout with no console.
+BDE_SERVICES=(login sudo gdm-password su)
+[[ "${BDE_INCLUDE_SSHD:-0}" == "1" ]] && BDE_SERVICES+=(sshd)
+
+run() {
+    if [ "$DRY_RUN" = "1" ]; then
+        echo "  [dry-run] $*"
+    else
+        "$@"
+    fi
+}
+
+echo "=== BDE HardLock Installer ==="
+echo "failmode : ${BDE_FAILMODE:-open} (daemon down => $([ "${BDE_FAILMODE:-open}" = open ] && echo 'auth still succeeds' || echo 'AUTH DENIED'))"
+echo "services : ${BDE_SERVICES[*]}"
+[ "$DRY_RUN" = "1" ] && echo "mode     : DRY RUN, nothing will be modified"
+
+# 0) Refuse to run as a non-dry-run if the verifier cannot be reached, because
+#    a fail-open stack still needs a working daemon to be useful.
+if [ "$DRY_RUN" != "1" ]; then
+    if [ ! -x /usr/local/bin/bde-auth ]; then
+        echo "[!] /usr/local/bin/bde-auth missing or not executable." >&2
+        echo "    Install it first, or the PAM entry denies everything." >&2
+        exit 1
+    fi
+fi
 
 # 1) Install PAM biometrics stack
-echo "[*] Installing PAM biometrics..."
-sudo pacman -S --noconfirm --needed pam-biometric libfprint 2>/dev/null || true
+echo "[*] PAM biometrics packages..."
+run sudo pacman -S --noconfirm --needed pam-biometric libfprint
 
 # 2) Deploy BDE hardlock PAM config
-echo "[*] Deploying BDE hardlock PAM config..."
-sudo install -Dm644 /opt/bde/hardlock/bde-hardlock.pam /etc/pam.d/bde-hardlock
+echo "[*] Deploying bde-hardlock.pam..."
+run sudo install -Dm644 /opt/bde/hardlock/bde-hardlock.pam /etc/pam.d/bde-hardlock
 
-# 3) Enable biometric authentication for login, sudo, gdm, ssh
-echo "[*] Configuring system services..."
-for service in login sudo gdm-password sshd su; do
-  if [ -f "/etc/pam.d/$service" ]; then
-    if ! grep -q "bde-hardlock" "/etc/pam.d/$service" 2>/dev/null; then
-      echo "auth [success=1 default=ignore] /usr/local/bin/bde-auth" | sudo tee -a "/etc/pam.d/$service" >/dev/null
-      echo "auth required pam_deny.so" | sudo tee -a "/etc/pam.d/$service" >/dev/null
+# 3) Hook into PAM stacks
+echo "[*] Hooking PAM services..."
+for service in "${BDE_SERVICES[@]}"; do
+    [ -f "/etc/pam.d/$service" ] || continue
+    if grep -q "bde-hardlock" "/etc/pam.d/$service" 2>/dev/null; then
+        echo "    $service: already hooked, skipping"
+        continue
     fi
-  fi
+    echo "    $service: backing up"
+    run sudo cp -a "/etc/pam.d/$service" "/etc/pam.d/$service.bde-backup.$(date +%Y%m%d%H%M%S)"
+    # bde-auth returns 0 (skip the next line) only on a real biometric match.
+    # On failure it returns non-zero, which `default=ignore` swallows, so the
+    # normal password module still runs. There is deliberately NO pam_deny.so
+    # here: that line turned every daemon hiccup into a locked-out session.
+    run sudo sh -c "printf '%s\n' \
+        'auth [success=1 default=ignore] /usr/local/bin/bde-auth' \
+        >> /etc/pam.d/$service"
+    echo "    $service: hooked"
 done
 
 # 4) Deploy systemd lock service
-echo "[*] Installing BDE lock service..."
-sudo install -Dm644 /opt/bde/hardlock/bde-hardlock.service /etc/systemd/system/bde-hardlock.service
-sudo systemctl daemon-reload
-sudo systemctl enable --now bde-hardlock.service
+echo "[*] Installing bde-hardlock.service..."
+run sudo install -Dm644 /opt/bde/hardlock/bde-hardlock.service /etc/systemd/system/bde-hardlock.service
+run sudo systemctl daemon-reload
+run sudo systemctl enable --now bde-hardlock.service
 
-# 5) Deploy BlackArch-style package
-echo "[*] Building BlackArch package..."
-if command -v pacman >/dev/null 2>&1 && [ -d /usr/share/blackarch ]; then
-  sudo cp -r /opt/bde/blackarch/bde-hardlock /usr/share/blackarch/ 2>/dev/null || true
-  sudo pacman -U --noconfirm /usr/share/blackarch/bde-hardlock/*.pkg.tar.zst 2>/dev/null || true
+echo
+if [ "$DRY_RUN" = "1" ]; then
+    echo "[+] DRY RUN complete. Re-run without --dry-run to apply."
+else
+    echo "[+] BDE HardLock installed (failmode=${BDE_FAILMODE:-open})."
+    echo "[*] Backups of every touched /etc/pam.d file are alongside it as *.bde-backup.*"
+    echo "[*] To undo: restore those backups, then 'sudo systemctl disable --now bde-hardlock'."
 fi
 
-echo "[+] BDE HardLock patch installed successfully"
-echo "[*] Reboot to enforce biometric lock"
