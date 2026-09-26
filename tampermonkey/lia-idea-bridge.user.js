@@ -9,13 +9,22 @@
 // @connect      127.0.0.1
 // @grant        GM_xmlhttpRequest
 // @grant        GM_addStyle
+// @grant        GM_getValue
+// @grant        GM_setValue
 // @run-at       document-idle
 // ==/UserScript==
 
 (function () {
   "use strict";
   const API = "http://127.0.0.1:4124";
-  const TOKEN = "***REMOVED-COLLECTOR-TOKEN***";
+
+  // The collector token is NOT hardcoded here. It is generated locally by
+  // lia-cli's src/inbox-server.ts and written 0600 to ~/.lia-cli/inbox/token.
+  // Set it once in the Tampermonkey editor and it is stored in the script's
+  // own storage, so rotating the token never requires a commit.
+  const TOKEN_DEFAULT = "";
+  const TOKEN =
+    (typeof GM_getValue === "function" && GM_getValue("liaToken", "")) || TOKEN_DEFAULT;
 
   // ---- state ----
   let buffered = [];          // pending lines not yet ACKed
@@ -79,6 +88,12 @@
   async function pushNow(force) {
     const pending = buffered.slice(ackedTail);
     if (!pending.length) return;
+    if (!TOKEN) {
+      // Without a token every push fails 401. Say so once, with the fix.
+      log("✗ no collector token set — run: cat ~/.lia-cli/inbox/token");
+      log("  then paste it into the Tampermonkey editor (TOKEN_DEFAULT) and reload.");
+      return;
+    }
     const res = await post(pending);
     if (res.ok || res.status === 202) {
       // 200 = filed, 202 = duplicate — both means the line was handled
