@@ -2,16 +2,14 @@
 # BDE Security Biometrics Installer for Garuda/Arch Linux
 set -euo pipefail
 
-BDE_DIR="/home/sin/workspace/bde-security-biometrics"
+BDE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VENV_PYTHON="$BDE_DIR/.venv/bin/python"
 
 echo "=== BDE Security Biometrics Installer ==="
 
 # 1) Ensure venv and deps
 if [ ! -f "$VENV_PYTHON" ]; then
-    echo "[*] Creating Python venv..."
-    python3 -m venv "$BDE_DIR/.venv"
-    "$BDE_DIR/.venv/bin/pip" install numpy sounddevice
+    bash "$BDE_DIR/scripts/bootstrap-venv.sh"
 fi
 
 # 2) Install daemon
@@ -81,6 +79,6 @@ echo "  bde-verify  [user]    - Test bioelectric verification"
 echo "  bde-auth              - PAM helper (called by system)"
 echo ""
 echo "Next steps:"
-echo "  1. Enroll:  bde-enroll sin"
-echo "  2. Test:    bde-verify sin"
+echo "  1. Enroll:  bde-enroll livings"
+echo "  2. Test:    bde-verify livings"
 echo "  3. Add to PAM (see docs/pam-bde-integration.md)"
