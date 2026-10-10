@@ -8,13 +8,25 @@ import json
 import hashlib
 import hmac
 import signal
+import socket
 import sys
 import struct
+import pwd
 from pathlib import Path
 import socketserver
 import threading
 
-SOCKET_PATH = os.environ.get("BDE_SOCK", "/run/user/1000/bde-daemon.sock")
+# The daemon runs as a SYSTEM service (root, WantedBy=multi-user.target), so it
+# cannot place its socket in a per-user runtime dir. The old default
+# /run/user/1000/bde-daemon.sock was wrong twice over: root has no business
+# writing into uid 1000's runtime directory, and it hardcoded the uid of the
+# retired 'sin' account. A system-wide socket path is the correct location, and
+# access is controlled by the socket mode plus peer credentials.
+SOCKET_PATH = os.environ.get("BDE_SOCK", "/run/bde-daemon.sock")
+
+# Correlation floor for a match. Env-tunable so it can be raised without a
+# rebuild if the accepted operating point needs to be tightened.
+THRESHOLD = float(os.environ.get("BDE_THRESHOLD", "0.85"))
 
 def get_state_dir() -> Path:
     primary = Path("/var/lib/bde-daemon")
@@ -47,16 +59,28 @@ def enroll(identity: str, payload: bytes) -> dict:
     return {"status": "enrolled", "identity": identity, "ref": ref}
 
 def verify(identity: str, payload: bytes) -> dict:
+    """Compare a live feature vector against the enrolled profile.
+
+    The previous revision compared HMACs:
+        mac = hmac.new(secret, stored, sha256).hexdigest()
+        probe = hmac.new(secret, payload, sha256).hexdigest()
+        if hmac.compare_digest(mac, probe): granted
+    That is exact byte equality. Two separate physical captures are never
+    byte-identical, so this could only ever return "mismatch" -- verification
+    was structurally impossible. A feature comparison belongs here instead:
+    Pearson correlation against the enrolled vector, the same measure
+    verify_correlation() and bde-auth already use.
+    """
     profile = STATE_DIR / f"{identity}.profile"
     if not profile.exists():
         return {"status": "denied", "reason": "no_profile"}
     stored = profile.read_bytes()
-    secret = SECRET_FILE.read_bytes()
-    mac = hmac.new(secret, stored, hashlib.sha256).hexdigest()
-    probe = hmac.new(secret, payload, hashlib.sha256).hexdigest()
-    if hmac.compare_digest(mac, probe):
-        return {"status": "granted", "identity": identity}
-    return {"status": "denied", "reason": "mismatch"}
+    if not stored or not payload:
+        return {"status": "denied", "reason": "empty_sample"}
+    if len(stored) != len(payload):
+        return {"status": "denied", "reason": "feature_mismatch",
+                "stored_len": len(stored), "live_len": len(payload)}
+    return verify_correlation(stored.hex(), payload.hex(), THRESHOLD)
 
 def verify_correlation(stored_hex: str, live_hex: str, threshold=0.85) -> dict:
     try:
@@ -81,7 +105,96 @@ def verify_correlation(stored_hex: str, live_hex: str, threshold=0.85) -> dict:
     except Exception as e:
         return {"status": "error", "reason": str(e)}
 
+def _capture_signature() -> dict:
+    """Load a sensor module and capture a signature.
+
+    The sensor files are named bde-touchpad.py and bde-sensor.py. Those are not
+    importable module names -- Python identifiers cannot contain '-' -- so the
+    old `from bde_touchpad import capture_signature` could never succeed, and
+    capture always failed with "No module named 'bde_touchpad'". Load them by
+    file path with importlib instead of relying on sys.path.
+    """
+    import importlib.util
+
+    here = Path(__file__).resolve().parent
+    errors = []
+    for filename in ("bde-touchpad.py", "bde-sensor.py"):
+        path = here / filename
+        if not path.exists():
+            errors.append(f"{filename}: not found")
+            continue
+        try:
+            spec = importlib.util.spec_from_file_location(
+                filename.replace("-", "_").removesuffix(".py"), path
+            )
+            if spec is None or spec.loader is None:
+                errors.append(f"{filename}: no loader")
+                continue
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            sig = module.capture_signature()
+            if sig:
+                return sig
+            errors.append(f"{filename}: returned no signature")
+        except Exception as exc:
+            errors.append(f"{filename}: {exc}")
+    raise RuntimeError("; ".join(errors) or "no sensor available")
+
+
 class BDEHandler(socketserver.BaseRequestHandler):
+    def _peer_uid(self):
+        """Resolve the uid of the process on the other end of the socket.
+
+        SO_PEERCRED is the only trustworthy identity here. Without it the
+        daemon accepted any local connection, so any process running as any
+        user could call action=enroll with identity=livings and overwrite the
+        enrolled profile -- then satisfy its own verification. Peer credentials
+        make the claimed identity checkable against the real caller.
+        """
+        try:
+            creds = self.request.getsockopt(
+                socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")
+            )
+            pid, uid, gid = struct.unpack("3i", creds)
+            return uid
+        except Exception:
+            return None
+
+    def _authorised(self, action: str, identity: str) -> tuple:
+        """Decide whether this peer may perform action for identity.
+
+        Root (PAM, running as uid 0) may do anything. A non-root peer may only
+        act on its OWN profile. Enrollment is never allowed for a non-root
+        peer: self-enrolling is the exact primitive that lets an attacker
+        install their own signature as someone else's.
+
+        `capture` is exempt: it reads the local sensor and carries no identity,
+        and bde-enroll (which runs as the user, not as root) must be able to
+        call it. Reaching this code at all already required opening the socket,
+        whose mode is the access control.
+        """
+        if action == "capture":
+            return True, "capture"
+        uid = self._peer_uid()
+        if uid is None:
+            return False, "cannot_determine_peer"
+        if uid == 0:
+            return True, "root"
+        try:
+            target = pwd.getpwnam(identity).pw_uid
+        except KeyError:
+            return False, "unknown_identity"
+        if uid != target:
+            return False, "peer_uid_mismatch"
+        # enroll writes the stored profile, so it is root-only: self-enrolling
+        # is exactly the primitive that lets an attacker install their own
+        # signature as someone else's. verify_correlation is deliberately NOT
+        # gated: it is a pure comparison of two vectors the caller already
+        # supplied and reads no profile, so restricting it protects nothing.
+        if action == "enroll":
+            return False, "enroll_requires_root"
+        return True, "self"
+
     def handle(self):
         try:
             data = self.request.recv(65536)
@@ -115,26 +228,21 @@ class BDEHandler(socketserver.BaseRequestHandler):
             payload = data.get("payload", b"")
             if isinstance(payload, str):
                 payload = payload.encode("utf-8", errors="ignore")
-            if action == "enroll":
+            allowed, why = self._authorised(str(action or ""), identity)
+            if not allowed:
+                result = {"status": "error", "reason": "unauthorised", "detail": why}
+            elif action == "enroll":
                 result = enroll(identity, payload)
             elif action == "verify":
                 result = verify(identity, payload)
             elif action == "verify_correlation":
                 stored_hex = data.get("stored_hex", "")
                 live_hex = data.get("live_hex", "")
-                threshold = data.get("threshold", 0.85)
+                threshold = data.get("threshold", THRESHOLD)
                 result = verify_correlation(stored_hex, live_hex, threshold)
             elif action == "capture":
                 try:
-                    daemon_dir = os.path.dirname(os.path.abspath(__file__))
-                    if daemon_dir not in sys.path:
-                        sys.path.insert(0, daemon_dir)
-                    try:
-                        from bde_touchpad import capture_signature
-                    except ImportError:
-                        from bde_sensor import capture_signature
-                    sig = capture_signature()
-                    result = {"status": "ok", "signature": sig}
+                    result = {"status": "ok", "signature": _capture_signature()}
                 except Exception as e:
                     result = {"status": "error", "reason": str(e)}
             else:
@@ -159,7 +267,18 @@ def serve():
     if os.path.exists(SOCKET_PATH):
         os.remove(SOCKET_PATH)
     server = socketserver.UnixStreamServer(SOCKET_PATH, BDEHandler)
+    # 0660 root:shield-admin. The socket is the access-control boundary for a
+    # system-wide path, so it is group-restricted rather than world-reachable.
+    # livings is in shield-admin, so bde-enroll/bde-verify work; anything else
+    # cannot open the socket at all. Peer-uid checks above are the second gate.
     os.chmod(SOCKET_PATH, 0o660)
+    try:
+        import grp
+        gid = grp.getgrnam(os.environ.get("BDE_SOCKET_GROUP", "shield-admin")).gr_gid
+        os.chown(SOCKET_PATH, 0, gid)
+    except (KeyError, PermissionError, ImportError) as exc:
+        print(f"BDE daemon: could not set socket group ({exc}); left root:root 0660",
+              file=sys.stderr)
     print(f"BDE daemon listening on {SOCKET_PATH}", flush=True)
     try:
         server.serve_forever()

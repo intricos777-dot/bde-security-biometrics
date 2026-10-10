@@ -1,9 +1,19 @@
 #!/usr/bin/env python3
 """
-BDE Touchpad Biometric Sensor
-Reads raw touch events from the touchpad and extracts a unique touch signature.
-Uses touch position, pressure, swipe velocity, and timing patterns.
-Fallback: audio resonance if touchpad unavailable.
+BDE Touchpad Behavioural Sensor
+Reads raw touch events from the touchpad and extracts a signature from the
+things a touchpad actually measures about a person: contact pressure and
+timing (hold duration, inter-touch gaps).
+
+This is behavioural, not bioelectric. An earlier revision described it as
+"bioelectric resonance"; a touchpad reports pressure in arbitrary device units
+and timestamps, nothing physiological. Named honestly so the security claim
+matches the mechanism.
+
+Fallback: audio spectrum if no touchpad is available. Note the audio path is
+an ENVIRONMENTAL fingerprint (room tone / 1-f noise), not a person
+fingerprint, and is replayable with any broadband noise source. It is kept
+only so the daemon degrades instead of failing.
 """
 import fcntl
 import hashlib
@@ -14,11 +24,42 @@ import sys
 import time
 from pathlib import Path
 
-TOUCHPAD_DEV = None
-for dev in ["/dev/input/event9", "/dev/input/event8"]:
-    if os.path.exists(dev):
-        TOUCHPAD_DEV = dev
-        break
+
+def _discover_touchpad():
+    """Find the touchpad's event device.
+
+    The previous revision hardcoded /dev/input/event9 then event8. On this
+    host the touchpad (ASUF1204:00 2808:0104 Touchpad) is event10, so the
+    hardcoded list matched a different device -- capture silently read
+    keyboard events, produced no touch data, and fell through to audio.
+    Resolve by device NAME via /proc/bus/input/devices instead.
+    """
+    override = os.environ.get("BDE_TOUCHPAD_DEV")
+    if override:
+        return override
+    try:
+        text = Path("/proc/bus/input/devices").read_text()
+    except OSError:
+        return None
+    block = None
+    for para in text.split("\n\n"):
+        if "Handlers=" not in para:
+            continue
+        low = para.lower()
+        if "touchpad" in low or "touch screen" in low or "synaptics" in low:
+            block = para
+            break
+    if block is None:
+        return None
+    for line in block.splitlines():
+        if line.startswith("H: Handlers="):
+            for token in line.split("Handlers=", 1)[1].split():
+                if token.startswith("event"):
+                    return f"/dev/input/{token}"
+    return None
+
+
+TOUCHPAD_DEV = _discover_touchpad()
 
 ABS_MT_POSITION_X = 0x35
 ABS_MT_POSITION_Y = 0x36
@@ -32,8 +73,14 @@ BTN_TOUCH = 0x14a
 INPUT_EVENT_FORMAT = "llHHI"
 INPUT_EVENT_SIZE = struct.calcsize(INPUT_EVENT_FORMAT)
 
-TOUCH_DURATION = 3.0
-NUM_SAMPLES = 5
+TOUCH_DURATION = float(os.environ.get("BDE_TOUCH_DURATION", "2.0"))
+NUM_SAMPLES = int(os.environ.get("BDE_TOUCH_SAMPLES", "2"))
+# Capture cost is NUM_SAMPLES * TOUCH_DURATION + (NUM_SAMPLES-1) * 1.0s of gap.
+# At the old 5 samples x 3.0s that is 19s, which exceeds the 15s timeout
+# bde-auth waited on -- the PAM helper timed out, classified the result as
+# "unavailable", and (with the default failmode=open) granted access. The
+# defaults above keep a full capture near 5s so it finishes inside the client
+# timeout instead of silently fail-opening.
 
 
 def read_touch_events(duration=TOUCH_DURATION):
@@ -183,11 +230,23 @@ def capture_touchpad_signature(num_samples=NUM_SAMPLES, duration=TOUCH_DURATION)
 
 
 def capture_fallback_audio():
+    """Fall back to the audio spectrum sensor.
+
+    Loaded by file path: the file is bde-sensor.py, and `import bde_sensor`
+    can never work because Python identifiers cannot contain a hyphen. The old
+    import therefore always raised ImportError and the fallback was dead.
+    """
+    import importlib.util
+
     try:
-        sys.path.insert(0, str(Path(__file__).parent))
-        from bde_sensor import capture_signature
-        sig = capture_signature()
-        sig["source"] = "audio_resonance"
+        path = Path(__file__).resolve().parent / "bde-sensor.py"
+        spec = importlib.util.spec_from_file_location("bde_sensor", path)
+        if spec is None or spec.loader is None:
+            raise ImportError(f"cannot load {path}")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        sig = module.capture_signature()
+        sig["source"] = "audio_spectrum"
         return sig
     except Exception as e:
         print(f"Audio fallback failed: {e}", file=sys.stderr)

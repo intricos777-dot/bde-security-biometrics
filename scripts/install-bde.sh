@@ -57,17 +57,21 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now bde-daemon.service
 
 # 8) Wait for socket
+# The daemon runs as a system service and listens on /run/bde-daemon.sock. The
+# old check looked for /var/run/bde-daemon.sock, which is a different path from
+# the one the daemon binds, so it always reported failure.
 echo "[*] Waiting for daemon socket..."
+SOCK="${BDE_SOCK:-/run/bde-daemon.sock}"
 for i in $(seq 1 10); do
-    if [ -S /var/run/bde-daemon.sock ]; then
-        echo "  Socket ready."
+    if [ -S "$SOCK" ]; then
+        echo "  Socket ready: $SOCK"
         break
     fi
     sleep 1
 done
 
-if [ ! -S /var/run/bde-daemon.sock ]; then
-    echo "  WARNING: Socket not found after 10s. Check: systemctl status bde-daemon"
+if [ ! -S "$SOCK" ]; then
+    echo "  WARNING: socket $SOCK not found after 10s. Check: systemctl status bde-daemon"
 fi
 
 echo ""

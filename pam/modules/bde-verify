@@ -12,7 +12,7 @@ import struct
 import sys
 from pathlib import Path
 
-SOCKET_PATH = os.environ.get("BDE_SOCK", "/run/user/1000/bde-daemon.sock")
+SOCKET_PATH = os.environ.get("BDE_SOCK", "/run/bde-daemon.sock")
 STATE_DIR = Path("/var/lib/bde-daemon")
 
 

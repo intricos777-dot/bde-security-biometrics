@@ -1,8 +1,16 @@
 #!/usr/bin/env python3
 """
-BDE PAM Authentication Helper
-Captures bioelectric resonance signature and verifies against enrolled profile.
+BDE Behavioural Authentication Helper
+Captures a live touch/behavioural signature and verifies it against the
+enrolled profile.
 Exit 0 = granted, Exit 1 = denied, Exit 2 = unavailable (no verdict).
+
+What this actually verifies: a touchpad behavioural signature (contact
+pressure and timing), or an audio spectrum as a fallback. It is NOT a
+heart or brain measurement -- see bde-touchpad.py. The audio fallback is an
+environmental fingerprint and is replayable with any broadband noise source.
+Treat this as a convenience signal, never as the sole gate on a privileged
+action.
 
 Exit 2 is the important one. A missing daemon, an absent socket or a timeout
 is NOT a failed authentication -- it is the absence of one. The PAM stack must
@@ -89,8 +97,12 @@ def talk(payload: bytes) -> dict:
 
 
 def capture_live() -> bytes:
+    # 20s: a full touchpad capture is NUM_SAMPLES * TOUCH_DURATION plus gaps.
+    # The old 15s was shorter than the daemon's own 19s capture, so the helper
+    # timed out first and reported "unavailable" -- which failmode=open treats
+    # as granted. The timeout must exceed the worst-case capture time.
     try:
-        resp = _roundtrip(socket_path(), {"action": "capture"}, 15.0)
+        resp = _roundtrip(socket_path(), {"action": "capture"}, 20.0)
     except (OSError, ValueError) as exc:
         raise Unavailable(str(exc)) from exc
     if resp.get("status") == "ok":
