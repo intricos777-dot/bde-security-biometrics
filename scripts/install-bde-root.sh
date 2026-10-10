@@ -85,6 +85,7 @@ ExecStart=$VENV/bin/python $PREFIX/daemon/bde-daemon.py
 Environment=PYTHONUNBUFFERED=1
 Environment=BDE_SOCK=$SOCK
 Environment=BDE_SOCKET_GROUP=$SOCKET_GROUP
+Environment=BDE_ALLOWED_IDENTITY=${BDE_ALLOWED_IDENTITY:-livings}
 Restart=on-failure
 RestartSec=5
 

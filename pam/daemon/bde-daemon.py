@@ -28,6 +28,17 @@ SOCKET_PATH = os.environ.get("BDE_SOCK", "/run/bde-daemon.sock")
 # rebuild if the accepted operating point needs to be tightened.
 THRESHOLD = float(os.environ.get("BDE_THRESHOLD", "0.85"))
 
+# Identities that may EVER be enrolled, comma-separated. Defaults to the admin
+# account. This makes "enroll only me" a property of the code rather than a
+# matter of remembering not to enroll anyone else: a second account appearing
+# on the host cannot be enrolled by accident, and enrollment of anything but
+# these names is refused even when the caller is root.
+ALLOWED_IDENTITIES = {
+    i.strip()
+    for i in os.environ.get("BDE_ALLOWED_IDENTITY", "livings").split(",")
+    if i.strip()
+}
+
 def get_state_dir() -> Path:
     primary = Path("/var/lib/bde-daemon")
     fallback = Path.home() / ".bde-daemon"
@@ -231,6 +242,12 @@ class BDEHandler(socketserver.BaseRequestHandler):
             allowed, why = self._authorised(str(action or ""), identity)
             if not allowed:
                 result = {"status": "error", "reason": "unauthorised", "detail": why}
+            elif action == "enroll" and identity not in ALLOWED_IDENTITIES:
+                # Enrolling anyone but the configured admin is refused outright,
+                # even for root. "Enroll only me" is enforced here, not merely
+                # intended.
+                result = {"status": "error", "reason": "identity_not_enrollable",
+                          "detail": f"allowed: {sorted(ALLOWED_IDENTITIES)}"}
             elif action == "enroll":
                 result = enroll(identity, payload)
             elif action == "verify":
