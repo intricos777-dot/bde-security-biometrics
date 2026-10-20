@@ -1,3 +1,4 @@
+<!-- Watermark: Living_Sin (intricos777-dot) + AI agents (Hermes, Lia, opencode) - collaborative work -->
 # Repo Push Checklist
 
 Status as of 2026-09-29. Each box reflects a check that was actually run, not an

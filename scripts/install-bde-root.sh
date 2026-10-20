@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Watermark: Living_Sin (intricos777-dot) + AI agents (Hermes, Lia, opencode) - collaborative work
 # install-bde-root.sh — install the BDE daemon as a system service.
 #
 # Run:  sudo bash ~/Projects/bde-security-biometrics/scripts/install-bde-root.sh

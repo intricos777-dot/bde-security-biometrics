@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Watermark: Living_Sin (intricos777-dot) + AI agents (Hermes, Lia, opencode) - collaborative work
 # Create a working Python environment for BDE Security Biometrics.
 #
 # Replaces the vendored .venv/ that used to be committed to this repository.
