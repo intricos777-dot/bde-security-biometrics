@@ -10,7 +10,7 @@ echo "Registering BDE services with sync daemon..."
 $SYNC register bde-daemon "python3 $REPO/pam/daemon/bde-daemon.py" "sudo systemctl restart bde-daemon.service" >/dev/null || echo "register bde-daemon failed"
 $SYNC register bde-patrol "$SCRIPT_DIR/bde-patrol.sh" "" >/dev/null || echo "register bde-patrol failed"
 # Only register replika-sync if its script is actually present. It used to point
-# at /home/sin/scripts/replika_sync.py, a path that does not exist here, so this
+# at /home/livings/scripts/replika_sync.py, a path that does not exist here, so this
 # silently registered a service that could never start.
 REPLIKA="$HOME/scripts/replika_sync.py"
 if [ -f "$REPLIKA" ]; then

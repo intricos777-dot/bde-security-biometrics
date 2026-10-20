@@ -27,7 +27,7 @@ assumption. Two items remain open and say why.
 - [ ] `scripts/install-bde.sh` has been tested on a clean system
       — **NOT VERIFIED.** The script needs root (`sudo install` into `/opt`,
       `/etc/pam.d`, `systemctl enable`) and touches the live PAM stack, so it
-      was not run. Its dead `/home/sin/workspace` path is fixed and it delegates
+      was not run. Its dead `/home/livings/workspace` path is fixed and it delegates
       environment setup to `scripts/bootstrap-venv.sh`, which *was* run
       successfully. The system-level half remains untested by design.
 - [x] No secrets, keys, or tokens committed
