@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # Watermark: Living_Sin (intricos777-dot) + AI agents (Hermes, Lia, opencode) - collaborative work
+# Copyright (c) 2026 Living Sin (intricos777-dot) + AI agents (Hermes, Lia, opencode) - collaborative work
+# Licensed under Living Sin Proprietary License (LSPL-1.0)
+# See LICENSE file for details.
 # install-bde-root.sh — install the BDE daemon as a system service.
 #
 # Run:  sudo bash ~/Projects/bde-security-biometrics/scripts/install-bde-root.sh
