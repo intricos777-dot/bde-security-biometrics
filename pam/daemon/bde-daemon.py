@@ -133,7 +133,7 @@ def _capture_signature() -> dict:
 
     here = Path(__file__).resolve().parent
     errors = []
-    for filename in ("bde-touchpad.py", "bde-sensor.py"):
+    for filename in ("bde-touchpad.py", "bde-sensor.py", "bde-facerec.py"):
         path = here / filename
         if not path.exists():
             errors.append(f"{filename}: not found")

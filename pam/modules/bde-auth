@@ -19,7 +19,6 @@ pam_deny.so, and conflating the two locks you out of login, sudo and ssh.
 """
 import json
 import os
-import pwd
 import socket
 import sys
 import struct
@@ -36,26 +35,17 @@ EXIT_UNAVAILABLE = 2
 
 
 def socket_path() -> str:
-    """Locate the daemon socket for the user being authenticated.
+    """Locate the daemon socket.
 
-    PAM runs as root, so os.getuid() is 0 and is the wrong answer. Resolve the
-    target user's uid instead -- the daemon is a per-user service. A hardcoded
-    /run/user/1000 belonged to the old 'sin' account and silently pointed at a
-    socket that never existed.
+    The daemon is a system service binding /run/bde-daemon.sock, so that is
+    the canonical path. BDE_SOCK overrides it for testing. Per-user sockets
+    under /run/user/* never existed -- the daemon never binds them -- so they
+    are removed.
     """
     override = os.environ.get("BDE_SOCK")
     if override:
         return override
-    identity = os.environ.get("PAM_USER")
-    if identity:
-        try:
-            return f"/run/user/{pwd.getpwnam(identity).pw_uid}/bde-daemon.sock"
-        except KeyError:
-            pass
-    xdg = os.environ.get("XDG_RUNTIME_DIR")
-    if xdg:
-        return os.path.join(xdg, "bde-daemon.sock")
-    return f"/run/user/{os.getuid()}/bde-daemon.sock"
+    return "/run/bde-daemon.sock"
 
 
 def _roundtrip(path: str, request: dict, timeout: float) -> dict:
