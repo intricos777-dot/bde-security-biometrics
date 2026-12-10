@@ -47,7 +47,11 @@ fi
 
 # 1) Install PAM biometrics stack
 echo "[*] PAM biometrics packages..."
-run sudo pacman -S --noconfirm --needed pam-biometric libfprint
+# `pam-biometric` is not an Arch/BlackArch package; asking for it made pacman
+# abort the whole transaction, so nothing installed and `set -e` stopped the
+# installer before PAM was touched. libfprint is the only real dependency here.
+run sudo pacman -S --noconfirm --needed libfprint || \
+    echo "    [!] libfprint install failed; continuing (bde-auth does not use it)"
 
 # 2) Deploy BDE hardlock PAM config
 echo "[*] Deploying bde-hardlock.pam..."
