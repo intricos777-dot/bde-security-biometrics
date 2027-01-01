@@ -24,7 +24,7 @@ if [ "$(id -u)" -ne 0 ]; then
   exit 1
 fi
 
-REPO="${BDE_REPO:-/home/livings/Projects/bde-security-biometrics}"
+REPO="${BDE_REPO:-/home/sin/Projects/bde-security-biometrics}"
 PREFIX=/opt/bde
 VENV="$PREFIX/venv"
 SOCKET_GROUP="${BDE_SOCKET_GROUP:-shield-admin}"

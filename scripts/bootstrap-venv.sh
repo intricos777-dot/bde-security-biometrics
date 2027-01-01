@@ -20,7 +20,7 @@ if [ ! -f "$REQUIREMENTS" ]; then
 fi
 
 # The old venv was built against a Python that no longer exists on this host
-# (/home/livings/.local/share/uv/...), so it could never run. Pick an interpreter
+# (/home/sin/.local/share/uv/...), so it could never run. Pick an interpreter
 # that actually exists, preferring 3.11 to match the original.
 pick_python() {
   for c in python3.11 python3 python; do
